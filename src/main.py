@@ -1,0 +1,162 @@
+"""Aplikasi pengukur panjang dan lebar HP dari foto.
+
+Semua foto :  python src/main.py
+Satu foto  :  python src/main.py --foto "dataset/raw/terang_r30_d40.jpg"
+              (menampilkan tahapan program, cocok untuk demo)
+
+Foto  : dataset/raw/<cahaya>_r<rotasi>_d<jarak>.jpg   contoh: terang_r30_d40.jpg
+        HP dan marker ada di foto yang sama, jadi setiap foto punya skala sendiri.
+"""
+import argparse
+import re
+import textwrap
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from calibration import MAX_TILT, get_scale, load_ground_truth
+from evaluate import DIMS, evaluate, write_csv
+from measurement import annotate, measure, samarkan_label
+from segmentation import METHODS, segment
+
+ROOT = Path(__file__).resolve().parents[1]
+NAME = re.compile(r"^(?:ms_)?(terang|gelap|redup|samping)_r(\d+)_d(\d+)$", re.I)
+MAX_SIDE = 2000  # foto dikecilkan supaya parameter berlaku sama untuk semua HP kamera
+
+
+def read_image(path):
+    if path.suffix.lower() == ".heic":
+        import pillow_heif  # hanya perlu untuk foto iPhone
+        rgb = np.array(pillow_heif.open_heif(path).to_pillow().convert("RGB"))
+        img = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    else:
+        img = cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        raise ValueError("foto tidak bisa dibaca")
+    f = MAX_SIDE / max(img.shape[:2])
+    return cv2.resize(img, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else img
+
+
+def save_image(path, img):
+    cv2.imencode(".jpg", img)[1].tofile(path)
+
+
+def process(path, method, hp, gt, img_dir):
+    light, rot, dist = NAME.match(path.stem).groups()
+    row = {"file": path.name, "cahaya": light.lower().replace("gelap", "redup"), "rotasi": int(rot), "jarak_cm": int(dist),
+           "metode": method, "status": "ok", "catatan": "", "mm_per_pixel": ""}
+    for d in DIMS:
+        row.update({f"{d}_mm": "", f"{d}_asli_mm": round(gt[d], 2), f"error_{d}": ""})
+    start = time.perf_counter()
+    mask = None
+    try:
+        img = read_image(path)
+        start = time.perf_counter()  # waktu membaca file tidak dihitung
+        scale, marker, tilt = get_scale(img)
+        row["mm_per_pixel"] = round(scale, 5)
+        if tilt > MAX_TILT:
+            row["catatan"] = "kamera kemungkinan miring"
+        mask = segment(img, method, hp, marker)
+        size, box = measure(mask, img, scale)
+        for d in DIMS:
+            row[f"{d}_mm"] = round(size[d], 2)
+            row[f"error_{d}"] = round(size[d] - gt[d], 2)
+        row["runtime_ms"] = round((time.perf_counter() - start) * 1000, 1)
+        save_image(img_dir / f"{path.stem}_{method}.jpg",
+                   annotate(samarkan_label(img, box), size, box, method))
+    except ValueError as e:
+        row.update(status="gagal", catatan=str(e),
+                   runtime_ms=round((time.perf_counter() - start) * 1000, 1))
+    if mask is not None:
+        save_image(img_dir / f"{path.stem}_{method}_mask.jpg", mask)
+    return row
+
+
+def demo(path, hp, out, tampil):
+    """Ukur satu foto, lalu tampilkan tahapannya. Nama file boleh bebas."""
+    import matplotlib
+    matplotlib.use("TkAgg" if tampil else "Agg", force=True)
+    import matplotlib.pyplot as plt
+
+    img = read_image(path)
+    scale, marker, tilt = get_scale(img)
+    print(f"Skala: {scale:.4f} mm/piksel")
+    if tilt > MAX_TILT:
+        print("Peringatan: kamera kemungkinan miring")
+
+    fig, axes = plt.subplots(1, 5, figsize=(15, 5), layout="constrained")
+    hasil_metode = []
+    for m in METHODS:
+        mask = segment(img, m, hp, marker)
+        try:
+            size, box = measure(mask, img, scale)
+            hasil_metode.append((m, mask, size, box, f"{size['panjang']:.1f} x {size['lebar']:.1f} mm"))
+        except ValueError as e:
+            hasil_metode.append((m, mask, None, None, f"GAGAL: {e}"))
+    # Stiker di belakang HP (berisi IMEI) diburamkan di semua gambar yang ditampilkan
+    kotak = next((h[3] for h in hasil_metode if h[3] is not None), None)
+    tampil_img = img if kotak is None else samarkan_label(img, kotak)
+    foto = tampil_img.copy()
+    cv2.polylines(foto, [np.int32(marker)], True, (0, 0, 230), 8)
+    panels = [("Foto dan marker", foto)]
+    for m, mask, size, box, teks in hasil_metode:
+        hasil = tampil_img if size is None else annotate(samarkan_label(img, box), size, box, m)
+        print(f"{m:<10}{teks}")
+        panels += [(f"Mask {m}", mask), (f"{m}\n{textwrap.fill(teks, 26)}", hasil)]
+    for ax, (judul, gbr) in zip(axes, panels):
+        ax.imshow(gbr if gbr.ndim == 2 else gbr[:, :, ::-1], cmap="gray")
+        ax.set_title(judul)
+        ax.axis("off")
+    out.mkdir(parents=True, exist_ok=True)
+    simpan = out / f"demo_{path.stem}.png"
+    fig.savefig(simpan, dpi=130)
+    print(f"Gambar disimpan: {simpan}")
+    if tampil:
+        plt.show()
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--foto", type=Path, help="ukur satu foto saja dan tampilkan tahapannya")
+    p.add_argument("--tanpa-jendela", action="store_true", help="dengan --foto: simpan gambar saja")
+    p.add_argument("--raw", type=Path, default=ROOT / "dataset/raw")
+    p.add_argument("--gt", type=Path, default=ROOT / "dataset/annotations/ground_truth.csv")
+    p.add_argument("--out", type=Path, default=ROOT / "results")
+    p.add_argument("--hp", choices=("gelap", "terang"), default="gelap", help="warna HP")
+    a = p.parse_args()
+
+    if a.foto:
+        if not a.foto.is_file():
+            raise SystemExit(f"Foto tidak ditemukan: {a.foto}")
+        try:
+            return demo(a.foto, a.hp, a.out, not a.tanpa_jendela)
+        except ValueError as e:
+            raise SystemExit(f"Foto tidak bisa diukur: {e}")
+
+    gt = load_ground_truth(a.gt)
+    photos = sorted(f for f in a.raw.iterdir() if f.suffix.lower() in (".jpg", ".jpeg", ".png", ".heic"))
+    for f in photos:
+        if not NAME.match(f.stem):
+            print(f"DILEWATI, nama tidak sesuai format: {f.name}")
+    photos = [f for f in photos if NAME.match(f.stem)]
+    if not photos:
+        raise SystemExit(f"Belum ada foto dengan nama yang sesuai di {a.raw}")
+
+    img_dir = a.out / "images"
+    img_dir.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for f in photos:
+        for m in METHODS:
+            r = process(f, m, a.hp, gt, img_dir)
+            rows.append(r)
+            hasil = (f"{r['panjang_mm']} x {r['lebar_mm']} mm" if r["status"] == "ok" else "GAGAL")
+            print(f"{f.name:<24}{m:<10}{hasil}  {r['catatan']}")
+    write_csv(a.out / "metrics.csv", rows)
+    evaluate(rows, gt, a.out)
+    print(f"\nSelesai. Lihat folder {a.out}")
+
+
+if __name__ == "__main__":
+    main()

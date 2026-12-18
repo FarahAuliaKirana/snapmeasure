@@ -1,0 +1,9 @@
+# Foto mentah, laporan, presentasi, dan video demo tidak ikut ke GitHub
+dataset/raw/
+report/
+presentation/
+demo/
+FinalProject_KelompokXX/
+__pycache__/
+*.pyc
+.venv/

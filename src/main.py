@@ -16,12 +16,13 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from calibration import MAX_TILT, get_scale, load_ground_truth
+from calibration import MAX_TILT, get_scale, load_ground_truth, rectify
 from evaluate import DIMS, evaluate, write_csv
 from measurement import annotate, measure, samarkan_label
 from segmentation import METHODS, segment
 
 ROOT = Path(__file__).resolve().parents[1]
+PERSPEKTIF = False  # True: luruskan foto dengan homografi dari marker (--perspektif)
 NAME = re.compile(r"^(?:ms_)?(terang|gelap|redup|samping)_r(\d+)_d(\d+)$", re.I)
 MAX_SIDE = 2000  # foto dikecilkan supaya parameter berlaku sama untuk semua HP kamera
 
@@ -55,6 +56,8 @@ def process(path, method, hp, gt, img_dir):
         img = read_image(path)
         start = time.perf_counter()  # waktu membaca file tidak dihitung
         scale, marker, tilt = get_scale(img)
+        if PERSPEKTIF:
+            img, marker = rectify(img, marker)
         row["mm_per_pixel"] = round(scale, 5)
         if tilt > MAX_TILT:
             row["catatan"] = "camera is probably tilted"
@@ -82,6 +85,8 @@ def demo(path, hp, out, tampil):
 
     img = read_image(path)
     scale, marker, tilt = get_scale(img)
+    if PERSPEKTIF:
+        img, marker = rectify(img, marker)
     print(f"Scale: {scale:.4f} mm/pixel")
     if tilt > MAX_TILT:
         print("Warning: camera is probably tilted")
@@ -124,8 +129,12 @@ def main():
     p.add_argument("--raw", type=Path, default=ROOT / "dataset/raw")
     p.add_argument("--gt", type=Path, default=ROOT / "dataset/annotations/ground_truth.csv")
     p.add_argument("--out", type=Path, default=ROOT / "results")
+    p.add_argument("--perspektif", action="store_true",
+                   help="correct perspective with a homography from the marker corners")
     p.add_argument("--hp", choices=("gelap", "terang"), default="gelap", help="object colour (gelap = dark, terang = light)")
     a = p.parse_args()
+    global PERSPEKTIF
+    PERSPEKTIF = PERSPEKTIF or a.perspektif
 
     if a.foto:
         if not a.foto.is_file():

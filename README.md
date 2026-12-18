@@ -43,11 +43,24 @@ SnapMeasure asks a simpler question: **can a phone photo with a cheap paper refe
 
 Full numbers are in [`results/metrics.csv`](results/metrics.csv) (every photo) and [`results/summary.csv`](results/summary.csv) (grouped by lighting, rotation and distance). Annotated output for each photo is in [`results/images`](results/images).
 
+## What did not work (yet): perspective correction
+
+A tilted camera makes the far end of an object look shorter, so the natural next step was to straighten every photo with a homography computed from the four marker corners (`--perspektif`). On the same 24 photos with adaptive thresholding:
+
+| | MAE length | MAE width | Worst length error |
+|---|---|---|---|
+| Default (marker scale only) | 1.96 mm | 0.97 mm | 4.93 mm |
+| With perspective correction | 2.21 mm | 0.74 mm | 5.88 mm |
+
+Width improved by 24%, but length got worse. The marker is only 38 mm wide and sits near the bottom edge of the frame, where lens distortion is strongest. A homography fitted to such a small, slightly distorted square has to be extrapolated across a 165 mm object, so small corner errors grow into millimetres. The camera was also nearly level already (marker sides differed by only 1 to 2%), so there was little real tilt to remove.
+
+The feature stays in the code as an option, off by default. The fix is a larger reference rather than a different formula: four markers at the corners of the sheet, so the homography is interpolated inside the markers instead of extrapolated beyond one of them.
+
 ## Limitations and next steps
 
 - Tested on one dark phone on a white background. Light objects on light backgrounds need different settings.
 - The marker must lie at the same height as the top of the object. A height difference shows up directly as scale error.
-- Camera tilt and lens distortion are not corrected yet. Camera calibration with a checkerboard would be the next improvement.
+- Lens distortion is not corrected, and perspective correction from a single small marker does not help yet (see above). A four-marker board and checkerboard camera calibration are the next steps.
 - Only length and width are measured, not thickness.
 
 ## Getting started
@@ -58,7 +71,7 @@ python src/main.py
 python src/main.py --foto dataset/raw/samping_r30_d30.jpg
 ```
 
-The second command measures every photo in `dataset/raw` and writes results to `results/`. The third measures one photo and shows each step in a window.
+The second command measures every photo in `dataset/raw` and writes results to `results/`. The third measures one photo and shows each step in a window. Add `--perspektif` to either command to try the perspective correction.
 
 Raw photos are not included in this repository. To use your own, print ArUco marker DICT_4X4_50 ID 0, measure its black square, set `MARKER_MM` in `src/calibration.py`, and name photos `<light>_r<rotation>_d<distance>.jpg`, for example `terang_r30_d40.jpg`. Code comments and CSV column names are in Indonesian.
 
@@ -67,7 +80,7 @@ Raw photos are not included in this repository. To use your own, print ArUco mar
 | Path | Contents |
 |---|---|
 | `src/main.py` | Entry point: batch mode and single-photo mode |
-| `src/calibration.py` | Marker detection and pixel-to-millimetre scale |
+| `src/calibration.py` | Marker detection, pixel-to-millimetre scale, optional perspective correction |
 | `src/segmentation.py` | Otsu and adaptive thresholding, morphology |
 | `src/measurement.py` | Contour fitting, shadow correction, label blurring |
 | `src/evaluate.py` | Error metrics and charts |

@@ -60,7 +60,7 @@ python src/main.py --foto dataset/raw/samping_r30_d30.jpg
 
 The second command measures every photo in `dataset/raw` and writes results to `results/`. The third measures one photo and shows each step in a window.
 
-Raw photos are not included in this repository. To use your own, print ArUco marker DICT_4X4_50 ID 0, measure its black square, set `MARKER_MM` in `src/calibration.py`, and name photos `<light>_r<rotation>_d<distance>.jpg`, for example `terang_r30_d40.jpg`. Code comments and console output are in Indonesian.
+Raw photos are not included in this repository. To use your own, print ArUco marker DICT_4X4_50 ID 0, measure its black square, set `MARKER_MM` in `src/calibration.py`, and name photos `<light>_r<rotation>_d<distance>.jpg`, for example `terang_r30_d40.jpg`. Code comments and CSV column names are in Indonesian.
 
 ## Project structure
 

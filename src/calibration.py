@@ -19,7 +19,7 @@ def get_scale(img):
     detector = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(ARUCO_DICT), params)
     corners, ids, _ = detector.detectMarkers(gray)
     if ids is None or MARKER_ID not in ids.flatten():
-        raise ValueError("marker tidak terdeteksi")
+        raise ValueError("marker not detected")
 
     c = corners[list(ids.flatten()).index(MARKER_ID)].reshape(4, 2)
     sides = np.linalg.norm(c - np.roll(c, -1, axis=0), axis=1)
@@ -36,6 +36,6 @@ def load_ground_truth(path):
             vals = [row["pengukur_1_mm"], row["pengukur_2_mm"]]
             vals = [float(v) for v in vals if v and v.strip()]
             if not vals:
-                raise SystemExit(f"Isi dulu ukuran asli '{row['dimensi']}' di {path}")
+                raise SystemExit(f"Fill in the true size of '{row['dimensi']}' in {path}")
             gt[row["dimensi"].strip()] = sum(vals) / len(vals)
     return gt

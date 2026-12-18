@@ -10,6 +10,7 @@ import numpy as np
 DIMS = ("panjang", "lebar")
 COLORS = {"otsu": "#257de0", "adaptive": "#f47230"}
 LABELS = {"otsu": "Otsu", "adaptive": "Adaptive"}
+NAMA_EN = {"panjang": "Length", "lebar": "Width", "terang": "bright", "redup": "dim", "samping": "side"}
 
 
 def summarize(rows, group_key=None):
@@ -49,12 +50,12 @@ def plot_mae(summary, group_key, order, title, path):
                 v = rows.get((g, m), {}).get(f"mae_{d}", "")
                 pos = x + (i - 0.5) * 0.36
                 if v == "":
-                    ax.text(pos, 0, "gagal", ha="center", va="bottom", fontsize=8)
+                    ax.text(pos, 0, "failed", ha="center", va="bottom", fontsize=8)
                     continue
                 ax.bar(pos, v, 0.33, color=COLORS[m])
                 ax.text(pos, v, f"{v:.2f}", ha="center", va="bottom", fontsize=8)
-        ax.set_xticks(range(len(groups)), [str(g) for g in groups])
-        ax.set_title(d.capitalize(), fontsize=10)
+        ax.set_xticks(range(len(groups)), [NAMA_EN.get(str(g), str(g)) for g in groups])
+        ax.set_title(NAMA_EN[d], fontsize=10)
         _style(ax)
     axes[0].set_ylabel("MAE (mm)")
     handles = [plt.Rectangle((0, 0), 1, 1, color=COLORS[m]) for m in COLORS]
@@ -76,12 +77,12 @@ def plot_consistency(rows, gt, path):
             ax.scatter(x + rng.uniform(-0.15, 0.15, len(v)), v, s=40, color=COLORS[m],
                        edgecolor="white", lw=1)
         ax.axhline(gt[d], color="#191919", lw=1.2, ls="--")
-        ax.set_title(f"{d.capitalize()} (garis putus-putus = asli, {gt[d]:.1f} mm)", fontsize=10)
+        ax.set_title(f"{NAMA_EN[d]} (dashed line = true size, {gt[d]:.1f} mm)", fontsize=10)
         ax.set_xticks(range(len(COLORS)), [LABELS[m] for m in COLORS])
         ax.set_xlim(-0.5, len(COLORS) - 0.5)
-        ax.set_ylabel("Hasil ukur (mm)")
+        ax.set_ylabel("Measured size (mm)")
         _style(ax)
-    fig.suptitle("Konsistensi hasil ukur: satu titik = satu foto")
+    fig.suptitle("Measurement consistency: one dot = one photo")
     fig.savefig(path, dpi=200)
     plt.close(fig)
 
@@ -101,12 +102,12 @@ def evaluate(rows, gt, out_dir):
     write_csv(out_dir / "summary.csv", summary)
 
     plot_mae(summary, "cahaya", ["terang", "redup", "samping"],
-             "Error pengukuran per kondisi cahaya", out_dir / "grafik_cahaya.png")
+             "Measurement error by lighting condition", out_dir / "grafik_cahaya.png")
     plot_mae(summary, "jarak_cm", sorted({r["jarak_cm"] for r in rows}),
-             "Error pengukuran per jarak kamera (cm)", out_dir / "grafik_jarak.png")
+             "Measurement error by camera distance (cm)", out_dir / "grafik_jarak.png")
     plot_consistency(rows, gt, out_dir / "grafik_konsistensi.png")
 
-    print(f"\n{'metode':<10}{'foto':>5}{'gagal':>7}{'MAE panjang':>13}{'MAE lebar':>11}")
+    print(f"\n{'method':<10}{'photos':>7}{'failed':>7}{'MAE length':>12}{'MAE width':>11}")
     for s in summary[:2]:
-        print(f"{s['metode']:<10}{s['jumlah_foto']:>5}{s['gagal']:>7}"
-              f"{s['mae_panjang']!s:>13}{s['mae_lebar']!s:>11}")
+        print(f"{s['metode']:<10}{s['jumlah_foto']:>7}{s['gagal']:>7}"
+              f"{s['mae_panjang']!s:>12}{s['mae_lebar']!s:>11}")

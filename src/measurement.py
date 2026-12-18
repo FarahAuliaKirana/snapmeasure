@@ -24,12 +24,12 @@ def find_phone(mask):
             continue  # menyentuh tepi foto: alas/meja, atau HP terpotong
         candidates.append((area, c))
     if not candidates:
-        raise ValueError("kontur HP tidak ditemukan")
+        raise ValueError("object contour not found")
 
     area, c = max(candidates, key=lambda t: t[0])
     (_, _), (rw, rh), _ = cv2.minAreaRect(c)
     if area / (rw * rh) < MIN_RECTANGULARITY:
-        raise ValueError("kontur tidak berbentuk persegi panjang")
+        raise ValueError("contour is not rectangular")
     return c
 
 
@@ -136,7 +136,7 @@ def annotate(img, size, box, title):
     """Return salinan foto dengan kotak HP dan teks ukuran."""
     out = img.copy()
     cv2.polylines(out, [np.int32(box)], True, (0, 200, 0), 4)
-    lines = [title, f"Panjang: {size['panjang']:.1f} mm", f"Lebar: {size['lebar']:.1f} mm"]
+    lines = [title, f"Length: {size['panjang']:.1f} mm", f"Width: {size['lebar']:.1f} mm"]
     for i, text in enumerate(lines):
         pos = (30, 60 + i * 55)
         cv2.putText(out, text, pos, cv2.FONT_HERSHEY_SIMPLEX, 1.4, (255, 255, 255), 10)

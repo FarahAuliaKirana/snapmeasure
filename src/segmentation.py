@@ -27,7 +27,7 @@ def segment(img, method, hp="gelap", marker=None):
         mask = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
                                      mode, BLOCK_SIZE, c)
     else:
-        raise ValueError(f"metode tidak dikenal: {method}")
+        raise ValueError(f"unknown method: {method}")
 
     if marker is not None:
         mid = marker.mean(axis=0)

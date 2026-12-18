@@ -34,7 +34,7 @@ def read_image(path):
     else:
         img = cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_COLOR)
     if img is None:
-        raise ValueError("foto tidak bisa dibaca")
+        raise ValueError("photo could not be read")
     f = MAX_SIDE / max(img.shape[:2])
     return cv2.resize(img, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else img
 
@@ -57,7 +57,7 @@ def process(path, method, hp, gt, img_dir):
         scale, marker, tilt = get_scale(img)
         row["mm_per_pixel"] = round(scale, 5)
         if tilt > MAX_TILT:
-            row["catatan"] = "kamera kemungkinan miring"
+            row["catatan"] = "camera is probably tilted"
         mask = segment(img, method, hp, marker)
         size, box = measure(mask, img, scale)
         for d in DIMS:
@@ -82,9 +82,9 @@ def demo(path, hp, out, tampil):
 
     img = read_image(path)
     scale, marker, tilt = get_scale(img)
-    print(f"Skala: {scale:.4f} mm/piksel")
+    print(f"Scale: {scale:.4f} mm/pixel")
     if tilt > MAX_TILT:
-        print("Peringatan: kamera kemungkinan miring")
+        print("Warning: camera is probably tilted")
 
     fig, axes = plt.subplots(1, 5, figsize=(15, 5), layout="constrained")
     hasil_metode = []
@@ -94,17 +94,17 @@ def demo(path, hp, out, tampil):
             size, box = measure(mask, img, scale)
             hasil_metode.append((m, mask, size, box, f"{size['panjang']:.1f} x {size['lebar']:.1f} mm"))
         except ValueError as e:
-            hasil_metode.append((m, mask, None, None, f"GAGAL: {e}"))
+            hasil_metode.append((m, mask, None, None, f"FAILED: {e}"))
     # Stiker di belakang HP (berisi IMEI) diburamkan di semua gambar yang ditampilkan
     kotak = next((h[3] for h in hasil_metode if h[3] is not None), None)
     tampil_img = img if kotak is None else samarkan_label(img, kotak)
     foto = tampil_img.copy()
     cv2.polylines(foto, [np.int32(marker)], True, (0, 0, 230), 8)
-    panels = [("Foto dan marker", foto)]
+    panels = [("Photo and marker", foto)]
     for m, mask, size, box, teks in hasil_metode:
         hasil = tampil_img if size is None else annotate(samarkan_label(img, box), size, box, m)
         print(f"{m:<10}{teks}")
-        panels += [(f"Mask {m}", mask), (f"{m}\n{textwrap.fill(teks, 26)}", hasil)]
+        panels += [(f"{m.capitalize()} mask", mask), (f"{m.capitalize()}\n{textwrap.fill(teks, 26)}", hasil)]
     for ax, (judul, gbr) in zip(axes, panels):
         ax.imshow(gbr if gbr.ndim == 2 else gbr[:, :, ::-1], cmap="gray")
         ax.set_title(judul)
@@ -112,37 +112,37 @@ def demo(path, hp, out, tampil):
     out.mkdir(parents=True, exist_ok=True)
     simpan = out / f"demo_{path.stem}.png"
     fig.savefig(simpan, dpi=130)
-    print(f"Gambar disimpan: {simpan}")
+    print(f"Image saved: {simpan}")
     if tampil:
         plt.show()
 
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--foto", type=Path, help="ukur satu foto saja dan tampilkan tahapannya")
-    p.add_argument("--tanpa-jendela", action="store_true", help="dengan --foto: simpan gambar saja")
+    p.add_argument("--foto", type=Path, help="measure one photo and show each step")
+    p.add_argument("--tanpa-jendela", action="store_true", help="with --foto: save the image without opening a window")
     p.add_argument("--raw", type=Path, default=ROOT / "dataset/raw")
     p.add_argument("--gt", type=Path, default=ROOT / "dataset/annotations/ground_truth.csv")
     p.add_argument("--out", type=Path, default=ROOT / "results")
-    p.add_argument("--hp", choices=("gelap", "terang"), default="gelap", help="warna HP")
+    p.add_argument("--hp", choices=("gelap", "terang"), default="gelap", help="object colour (gelap = dark, terang = light)")
     a = p.parse_args()
 
     if a.foto:
         if not a.foto.is_file():
-            raise SystemExit(f"Foto tidak ditemukan: {a.foto}")
+            raise SystemExit(f"Photo not found: {a.foto}")
         try:
             return demo(a.foto, a.hp, a.out, not a.tanpa_jendela)
         except ValueError as e:
-            raise SystemExit(f"Foto tidak bisa diukur: {e}")
+            raise SystemExit(f"Photo could not be measured: {e}")
 
     gt = load_ground_truth(a.gt)
     photos = sorted(f for f in a.raw.iterdir() if f.suffix.lower() in (".jpg", ".jpeg", ".png", ".heic"))
     for f in photos:
         if not NAME.match(f.stem):
-            print(f"DILEWATI, nama tidak sesuai format: {f.name}")
+            print(f"SKIPPED, file name does not match the format: {f.name}")
     photos = [f for f in photos if NAME.match(f.stem)]
     if not photos:
-        raise SystemExit(f"Belum ada foto dengan nama yang sesuai di {a.raw}")
+        raise SystemExit(f"No photos with a matching name in {a.raw}")
 
     img_dir = a.out / "images"
     img_dir.mkdir(parents=True, exist_ok=True)
@@ -151,11 +151,11 @@ def main():
         for m in METHODS:
             r = process(f, m, a.hp, gt, img_dir)
             rows.append(r)
-            hasil = (f"{r['panjang_mm']} x {r['lebar_mm']} mm" if r["status"] == "ok" else "GAGAL")
+            hasil = (f"{r['panjang_mm']} x {r['lebar_mm']} mm" if r["status"] == "ok" else "FAILED")
             print(f"{f.name:<24}{m:<10}{hasil}  {r['catatan']}")
     write_csv(a.out / "metrics.csv", rows)
     evaluate(rows, gt, a.out)
-    print(f"\nSelesai. Lihat folder {a.out}")
+    print(f"\nDone. See {a.out}")
 
 
 if __name__ == "__main__":
